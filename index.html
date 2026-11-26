@@ -1,0 +1,275 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hand Gesture Particle Tracker</title>
+
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background: #030712;
+  color: white;
+  font-family: Arial, sans-serif;
+  overflow: hidden;
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#video {
+  position: fixed;
+  right: 15px;
+  bottom: 15px;
+  width: 150px;
+  border: 2px solid #00eaff;
+  border-radius: 12px;
+  transform: scaleX(-1);
+  opacity: .75;
+}
+
+.info {
+  position: fixed;
+  top: 25px;
+  width: 100%;
+  text-align: center;
+  z-index: 2;
+}
+
+h1 {
+  color: #00eaff;
+  letter-spacing: 3px;
+  font-size: 24px;
+  text-shadow: 0 0 15px #00eaff;
+}
+
+#status {
+  margin-top: 12px;
+  color: #fff;
+  font-size: 16px;
+}
+
+button {
+  margin-top: 15px;
+  padding: 12px 25px;
+  background: #00d9ff;
+  color: #00111a;
+  border: none;
+  border-radius: 25px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+#help {
+  position: fixed;
+  bottom: 25px;
+  left: 20px;
+  color: #9ca3af;
+  font-size: 13px;
+  line-height: 1.8;
+}
+</style>
+</head>
+
+<body>
+
+<div class="info">
+  <h1>HAND PARTICLE TRACKER</h1>
+  <div id="status">Kamera belum aktif</div>
+  <button onclick="startCamera()">START CAMERA</button>
+</div>
+
+<canvas id="canvas"></canvas>
+<video id="video" autoplay playsinline></video>
+
+<div id="help">
+  ✊ Kepal tangan = Partikel berkumpul<br>
+  ✋ Buka tangan = Partikel menyebar<br>
+  🖐️ Gerakkan tangan = Partikel mengikuti
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const video = document.getElementById("video");
+const statusText = document.getElementById("status");
+
+let W, H;
+let handX = 0.5;
+let handY = 0.5;
+let spread = 0;
+let targetSpread = 0;
+let detected = false;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+// Membuat partikel
+const particles = [];
+
+for (let i = 0; i < 350; i++) {
+  particles.push({
+    angle: Math.random() * Math.PI * 2,
+    radius: Math.random() * 100,
+    size: Math.random() * 2.5 + 1,
+    speed: Math.random() * 0.02 + 0.003,
+    x: W / 2,
+    y: H / 2
+  });
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  ctx.fillStyle = "rgba(3,7,18,0.22)";
+  ctx.fillRect(0, 0, W, H);
+
+  spread += (targetSpread - spread) * 0.06;
+
+  const cx = handX * W;
+  const cy = handY * H;
+
+  particles.forEach((p, i) => {
+    p.angle += p.speed;
+
+    // Bola saat tangan mengepal
+    const ballRadius = 35 + p.radius * 0.35;
+
+    // Partikel menyebar saat tangan terbuka
+    const spreadRadius = 70 + p.radius * 2.8;
+
+    const radius =
+      ballRadius * (1 - spread) +
+      spreadRadius * spread;
+
+    const tx = cx + Math.cos(p.angle) * radius;
+    const ty = cy + Math.sin(p.angle) * radius;
+
+    p.x += (tx - p.x) * 0.09;
+    p.y += (ty - p.y) * 0.09;
+
+    const glow = 0.5 + Math.sin(p.angle * 2) * 0.3;
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+
+    ctx.fillStyle = `rgba(0,220,255,${glow + 0.2})`;
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = "#00d9ff";
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  });
+
+  // Lingkaran pusat
+  ctx.beginPath();
+  ctx.arc(cx, cy, 8 + spread * 8, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.shadowBlur = 25;
+  ctx.shadowColor = "#00eaff";
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+animate();
+
+// Deteksi gesture tangan
+function onResults(results) {
+  if (results.multiHandLandmarks &&
+      results.multiHandLandmarks.length > 0) {
+
+    detected = true;
+
+    const lm = results.multiHandLandmarks[0];
+
+    // Posisi telapak tangan
+    handX = 1 - lm[9].x;
+    handY = lm[9].y;
+
+    // Menghitung jari terbuka
+    const tips = [8, 12, 16, 20];
+    const bases = [6, 10, 14, 18];
+
+    let openFingers = 0;
+
+    tips.forEach((tip, i) => {
+      if (lm[tip].y < lm[bases[i]].y) {
+        openFingers++;
+      }
+    });
+
+    // Jempol
+    if (Math.abs(lm[4].x - lm[2].x) > 0.08) {
+      openFingers++;
+    }
+
+    if (openFingers >= 3) {
+      targetSpread = 1;
+      statusText.textContent = "✋ TANGAN TERBUKA - PARTICLE SPREAD";
+    } else {
+      targetSpread = 0;
+      statusText.textContent = "✊ TANGAN MENGEPAL - PARTICLE BALL";
+    }
+
+  } else {
+    detected = false;
+    targetSpread = 0;
+    statusText.textContent = "Tangan tidak terdeteksi";
+  }
+}
+
+async function startCamera() {
+  try {
+    statusText.textContent = "Mengaktifkan kamera...";
+
+    const hands = new Hands({
+      locateFile: file =>
+        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.6
+    });
+
+    hands.onResults(onResults);
+
+    const camera = new Camera(video, {
+      onFrame: async () => {
+        await hands.send({image: video});
+      },
+      width: 640,
+      height: 480
+    });
+
+    await camera.start();
+
+    statusText.textContent = "Kamera aktif! Tunjukkan tanganmu.";
+
+  } catch (error) {
+    statusText.textContent = "Gagal membuka kamera. Periksa izin kamera.";
+    console.error(error);
+  }
+}
+</script>
+
+</body>
+</html>
